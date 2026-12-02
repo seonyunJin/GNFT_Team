@@ -223,9 +223,9 @@
   $('btnToLobby').onclick = () => { if (G.role !== 'host') return; G.S = null; Net.broadcast({ t: 'toLobby' }); showLobby(); broadcastLobby(); };
 
   // ---------- 입력 ----------
-  const ARR = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
-  const NUM = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
-  const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1 };
+  // 코뜨기 키 (BS.ARROWS 순서: 0 W, 1 D, 2 S, 3 A). 이동은 마우스로만
+  const KNITK = { KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3 };
+  const SPEC = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
   function act(a, v) {
     if (!G.S) return;
     if (G.role === 'client') Net.send({ t: 'a', a, v }); else Sim.action(G.S, G.me, a, v);
@@ -243,9 +243,7 @@
     if (!G.S) return;
     const me = G.S.players[G.me];
     let ax = 0, ay = 0;
-    const k = G.keys, kx = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0), ky = (k.KeyS ? 1 : 0) - (k.KeyW ? 1 : 0);
-    if (kx || ky) { const l = Math.hypot(kx, ky); ax = kx / l; ay = ky / l; }
-    else if (G.mouse && me && me.alive && !anyScreen()) {
+    if (G.mouse && me && me.alive && !anyScreen()) {
       const sp = BS.Render.screenOf(G.me);
       if (sp) {
         const dx = G.mouse.x - sp.x, dy = G.mouse.y - (sp.y - 10), d = Math.hypot(dx, dy);
@@ -279,21 +277,20 @@
     BS.Sfx.unlock();
     if (!G.S || anyScreen()) return;
     const c = e.code;
-    if (MOVE[c]) { G.keys[c] = 1; e.preventDefault(); return; }
-    if (c in ARR) {
+    const me = G.S.players[G.me], alive = !!(me && me.alive);
+    if (c in KNITK) {
       e.preventDefault(); if (e.repeat) return;
-      const me = G.S.players[G.me];
-      if (me && me.alive) act('arrow', ARR[c]);
-      else G.spec += (c === 'ArrowLeft' || c === 'ArrowUp') ? -1 : 1;
+      if (alive) act('arrow', KNITK[c]);
+      else if (c === 'KeyA' || c === 'KeyD') G.spec += c === 'KeyA' ? -1 : 1;
       return;
     }
-    if (c in NUM) { e.preventDefault(); if (!e.repeat) act('sel', NUM[c]); return; }
+    if (c in SPEC) { e.preventDefault(); if (!e.repeat && !alive) G.spec += SPEC[c]; return; }
+    if (c === 'KeyE') { e.preventDefault(); if (!e.repeat && alive && Sim.canTame(G.S, me)) act('tame'); return; }
     if (c === 'Space') { e.preventDefault(); if (!e.repeat) act('throw', aimWorld()); return; }
-    if (c === 'ShiftLeft' || c === 'ShiftRight') { if (!e.repeat) act('dodge'); return; }
+    if (c === 'ShiftLeft' || c === 'ShiftRight') { if (!e.repeat) act('shield'); return; }
     if (c === 'Tab') { e.preventDefault(); return; }
     if (c === 'KeyM') { BS.Sfx.toggle(); return; }
   });
-  window.addEventListener('keyup', e => { if (MOVE[e.code]) delete G.keys[e.code]; });
   window.addEventListener('blur', () => { G.keys = {}; G.layHeld = false; G.mouse = null; });
 
   // ---------- 효과음 ----------
@@ -306,9 +303,12 @@
       if (f.k === 'stitch' && mine) BS.Sfx.stitch();
       else if (f.k === 'miss' && mine) BS.Sfx.miss();
       else if (f.k === 'knitDone' && mine) BS.Sfx.done();
-      else if ((f.k === 'pick' || f.k === 'pickItem') && mine) BS.Sfx.pick();
+      else if ((f.k === 'pick' || f.k === 'pickChuru') && mine) BS.Sfx.pick();
+      else if (f.k === 'tamed') BS.Sfx.done();
+      else if (f.k === 'catAppear') BS.Sfx.fight();
       else if (f.k === 'lay' && mine) { if (++layClick % 3 === 0) BS.Sfx.place(); }
-      else if (f.k === 'dodge' && mine) BS.Sfx.dodge();
+      else if (f.k === 'shieldOn' && mine) BS.Sfx.dodge();
+      else if (f.k === 'shieldBreak') BS.Sfx.miss();
       else if (f.k === 'throw' && mine) BS.Sfx.throw();
       else if (f.k === 'hit') BS.Sfx.hit();
       else if (f.k === 'ko') BS.Sfx.ko();

@@ -1,6 +1,6 @@
 // 게임 규칙 시뮬레이션. 싱글과 멀티 방장이 같은 코드를 돌리고, 멀티 참가자는 결과만 받아 그림
 (function () {
-  const R = BS.RULES, T = BS.TILE, IT = BS.ITEMS;
+  const R = BS.RULES, T = BS.TILE, KN = BS.KNIT, CAT = BS.CAT;
   const Sim = BS.Sim = {};
   const rand = Math.random;
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
@@ -23,8 +23,8 @@
       id: i, name: d.name, color: teamMode ? teamColors[teams[i]] : d.color, team: teamMode ? teams[i] : i,
       ai: d.ai ? { lv: d.ai, think: 0, keyT: 0.5, path: [], repath: 0, seen: {}, stuckT: 0, lx: 0, ly: 0, layT: 0, wantKnit: false } : null,
       x: 0, y: 0, ang: Math.PI / 2, flip: false, kbx: 0, kby: 0, moving: false,
-      hp: R.hp, alive: true, yarn: R.yarnStart, inv: [], sel: 0, xp: 0, combo: 0, knit: null,
-      cds: [0, 0, 0, 0], dodgeCd: 0, dodgeT: 0, dvx: 0, dvy: 0, invT: 0, slowT: 0, stunT: 0, shakeT: 0,
+      hp: R.hp, alive: true, yarn: R.yarnStart, gauge: 0, churu: false, combo: 0, knit: null,
+      throwCd: 0, shield: false, invT: 0, slowT: 0, stunT: 0, shakeT: 0,
       target: -1, kills: 0, deathT: 0, finalScore: 0, finalTiles: 0, regenT: 0, lowT: 0, layT: 0, laying: false,
       connected: true, dcT: 0, input: { ax: 0, ay: 0, lay: 0 },
     }));
@@ -36,7 +36,14 @@
       t: 0, phase: 'prep', prepLeft: opts.prep != null ? opts.prep : R.prepMulti,
       timeLeft: R.timeLimit, zone: 0, zoneT: 0, spawnT: 0, countT: 0, tileCount: {},
       nid: 1, results: null, nGroups: teamMode ? teamColors.length : players.length,
+      fightT: 0, churuN: 0, catDone: false, cat: null, safe: new Uint8Array(map.tiles.length),
     };
+    // 흔들의자 주변은 고양이가 지나가도 땅이 그대로
+    for (let y = 0; y < S.rows; y++) for (let x = 0; x < S.cols; x++) {
+      if (S.tiles[y * S.cols + x] !== BS.T_CHAIR) continue;
+      for (let dy = -CAT.safeRadius; dy <= CAT.safeRadius; dy++) for (let dx = -CAT.safeRadius; dx <= CAT.safeRadius; dx++)
+        if (inb(S, x + dx, y + dy)) S.safe[(y + dy) * S.cols + x + dx] = 1;
+    }
     const spawns = BS.assignSpawns(map.rooms, players, teamMode, seed);
     players.forEach((p, i) => {
       const rm = spawns[i];
@@ -110,7 +117,8 @@
   }
   function setTile(S, k, owner) { if (S.owner[k] !== owner) { S.owner[k] = owner; S.dirty.add(k); } }
   function addPick(S, o, x, y) { o.id = S.nid++; o.x = x; o.y = y; S.picks.push(o); }
-  function spawnYarn(S) {
+  // 실뭉치 · 츄르 공용: 빈 바닥(중립 땅 우선)에 놓음
+  function spawnPick(S, o) {
     let pick = null;
     for (let n = 0; n < 16; n++) {
       const tx = ri(0, S.cols - 1), ty = ri(0, S.rows - 1), k = ty * S.cols + tx;
@@ -118,42 +126,37 @@
       pick = [tx, ty];
       if (S.owner[k] < 0) break; // 중립 땅 우선
     }
-    if (pick) addPick(S, { kind: 'yarn', amt: R.yarnPickAmt }, (pick[0] + 0.5) * T, (pick[1] + 0.5) * T);
+    if (pick) addPick(S, o, (pick[0] + 0.5) * T, (pick[1] + 0.5) * T);
   }
+  function spawnYarn(S) { spawnPick(S, { kind: 'yarn', amt: R.yarnPickAmt }); }
   function recount(S) {
     const c = {};
     for (let i = 0; i < S.owner.length; i++) if (S.owner[i] >= 0) c[S.owner[i]] = (c[S.owner[i]] || 0) + 1;
     S.tileCount = c;
   }
   function tileOf(S, p) { return Math.floor(p.y / T) * S.cols + Math.floor(p.x / T); }
-  Sim.unlocked = (p, type) => p.xp >= IT[type].unlock;
-  Sim.budgetOf = it => it.budget != null ? it.budget : Math.max(2, it.n * R.tilesPerStitch);
   Sim.score = function (S, p) {
     if (!p.alive) return p.finalScore;
     const tiles = S.tileCount[keyOf(S, p)] || 0;
     return p.kills * R.scoreKill + (S.mode === 'team' ? 0 : tiles) + (S.phase === 'end' ? R.scoreSurvive : 0);
   };
 
-  // ---------- 뜨개 (항상 다음 코가 준비돼 있고, 첫 방향키를 누르면 시간이 흐름) ----------
+  // ---------- 뜨개 (항상 다음 코가 준비돼 있고, 첫 키를 누르면 시간이 흐름) → 뜨개 게이지 ----------
   function prepareKnit(S, p) {
-    const type = Sim.unlocked(p, p.sel) ? p.sel : 0;
-    const it = IT[type], n = ri(it.min, it.max), seq = [0];
+    const n = ri(KN.min, KN.max), seq = [0];
     for (let i = 1; i < n; i++) seq.push(ri(0, 3));
-    p.knit = { type, seq, idx: 0, miss: 0, t: 0, limit: 1 + 0.6 * n, started: false };
+    p.knit = { seq, idx: 0, miss: 0, t: 0, limit: 1 + 0.6 * n, started: false };
   }
   function finishKnit(S, p, complete) {
     const k = p.knit; p.knit = null;
     const n = k.idx;
     if (n <= 0) return;
-    const A = Math.max(0.5, 1 - 0.1 * k.miss);
-    const Sp = complete ? 1 + 0.2 * Math.max(0, (k.limit - k.t) / k.limit) : 1;
     const C = 1 + 0.05 * Math.min(5, p.combo);
-    const dmg = Math.round(5 * Math.pow(n, 1.3) * A * Sp * C * (complete ? 1 : 0.5));
     if (complete && k.miss === 0) p.combo = Math.min(5, p.combo + 1); else p.combo = 0;
-    const item = { type: k.type, dmg, n, inc: !complete };
-    item.budget = Math.max(2, Math.ceil(n * R.tilesPerStitch * (complete ? 1 : 0.5)));
-    p.inv.push(item);
-    fx(S, { k: 'knitDone', pid: p.id, type: k.type, dmg, inc: !complete, tiles: item.budget });
+    const gain = Math.max(1, Math.round(n * KN.gaugePerStitch * C * (complete ? 1 : 0.5)));
+    const before = p.gauge;
+    p.gauge = Math.min(KN.gaugeMax, p.gauge + gain);
+    fx(S, { k: 'knitDone', pid: p.id, inc: !complete, gain: p.gauge - before });
   }
 
   // ---------- 행동 ----------
@@ -162,45 +165,36 @@
   Sim.action = function (S, pid, a, v) {
     const p = S.players[pid];
     if (!p || !p.alive || S.phase === 'end') return;
-    if (a === 'sel') {
-      const k = v | 0;
-      if (k < 0 || k > 3) return;
-      if (!Sim.unlocked(p, k)) { toast(S, p, `${IT[k].name}은(는) 경험치 ${IT[k].unlock}에 열려요`); return; }
-      p.sel = k;
-      if (p.knit && p.knit.type !== k) p.knit = null; // 다음 틱에 새 작업물로 준비
-    } else if (a === 'arrow') {
+    if (a === 'arrow') {
       const k = p.knit;
       if (!k) {
-        if (p.inv.length >= R.invMax) toast(S, p, '템창이 가득 찼어요 — 왼쪽 클릭으로 깔거나 오른쪽 클릭으로 던지세요');
+        if (p.gauge >= KN.gaugeMax) toast(S, p, '뜨개 게이지가 가득 찼어요 — 왼쪽 클릭으로 깔거나 오른쪽 클릭으로 던지세요');
         else if (p.yarn < 1) toast(S, p, '실이 없어요. 실뭉치를 주우세요');
         return;
       }
       if (p.yarn < 1) { toast(S, p, '실이 없어요. 실뭉치를 주우세요'); return; }
       k.started = true;
       if ((v | 0) === k.seq[k.idx]) {
-        k.idx++; p.yarn--; p.xp++;
+        k.idx++; p.yarn--;
         fx(S, { k: 'stitch', pid: p.id });
         if (k.idx >= k.seq.length) finishKnit(S, p, true);
       } else {
         k.miss++; p.shakeT = 0.25;
         fx(S, { k: 'miss', pid: p.id });
       }
+    } else if (a === 'tame') {
+      if (!Sim.canTame(S, p)) return;
+      S.cat.owner = p.id; p.churu = false;
+      fx(S, { k: 'tamed', pid: p.id, name: p.name, x: S.cat.x, y: S.cat.y });
     } else if (a === 'throw') {
       throwItem(S, p, v);
-    } else if (a === 'dodge') {
-      if (p.dodgeCd > 0 || p.stunT > 0) return;
-      let dx = Math.cos(p.ang), dy = Math.sin(p.ang);
-      if (p.input.ax || p.input.ay) { const l = Math.hypot(p.input.ax, p.input.ay); dx = p.input.ax / l; dy = p.input.ay / l; }
-      p.dvx = dx; p.dvy = dy; p.dodgeT = R.dodgeDur; p.invT = Math.max(p.invT, R.dodgeInv); p.dodgeCd = R.dodgeCd;
-      fx(S, { k: 'dodge', pid: p.id });
+    } else if (a === 'shield') {
+      if (p.shield) return; // 이미 두르고 있으면 아무 일 없음
+      if (p.gauge < KN.shieldCost) { toast(S, p, `뜨개 게이지가 ${KN.shieldCost} 이상 있어야 목도리 보호막을 두를 수 있어요 — WASD로 먼저 뜨세요`); return; }
+      p.gauge -= KN.shieldCost; p.shield = true;
+      fx(S, { k: 'shieldOn', pid: p.id, x: p.x, y: p.y });
     }
   };
-
-  function pickItem(p) {
-    let idx = p.inv.findIndex(it => it.type === p.sel);
-    if (idx < 0) idx = p.inv.length ? 0 : -1;
-    return idx;
-  }
 
   // 조준점 근처의 상대를 자동으로 노림
   function aimTarget(S, p, aim) {
@@ -221,11 +215,9 @@
   }
 
   function throwItem(S, p, aim) {
-    const idx = pickItem(p);
-    if (idx < 0) { toast(S, p, '템창이 비었어요. 방향키로 먼저 뜨세요'); return; }
+    if (p.gauge < KN.throwCost) { toast(S, p, `뜨개 게이지가 ${KN.throwCost} 이상 있어야 던질 수 있어요 — WASD로 먼저 뜨세요`); return; }
     if (S.phase !== 'fight') { toast(S, p, '준비 시간에는 던질 수 없어요'); return; }
-    const item = p.inv[idx];
-    if (p.cds[item.type] > 0 || p.stunT > 0) return;
+    if (p.throwCd > 0 || p.stunT > 0) return;
     let tx, ty, tgt = null;
     if (aim && typeof aim.x === 'number') tgt = aimTarget(S, p, aim);
     else tgt = S.players[p.target] && S.players[p.target].alive ? S.players[p.target] : null;
@@ -233,15 +225,15 @@
     else if (aim && typeof aim.x === 'number') { tx = aim.x; ty = aim.y; }
     else { tx = p.x + Math.cos(p.ang); ty = p.y + Math.sin(p.ang); }
     let dx = tx - p.x, dy = ty - p.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    p.inv.splice(idx, 1);
-    const sp = IT[item.type].speed;
-    S.proj.push({ id: S.nid++, owner: p.id, type: item.type, x: p.x + dx * 14, y: p.y - 10 + dy * 14, vx: dx * sp, vy: dy * sp, dmg: item.dmg, life: 2.6 });
-    p.cds[item.type] = IT[item.type].cd;
+    p.gauge -= KN.throwCost;
+    const sp = KN.throwSpeed, dmg = Math.round(KN.throwDmg * (1 + 0.05 * Math.min(5, p.combo)));
+    S.proj.push({ id: S.nid++, owner: p.id, type: 0, x: p.x + dx * 14, y: p.y - 10 + dy * 14, vx: dx * sp, vy: dy * sp, dmg, life: 2.6 });
+    p.throwCd = KN.throwCd;
     p.ang = Math.atan2(dy, dx);
     fx(S, { k: 'throw', pid: p.id, x: p.x, y: p.y });
   }
 
-  // 왼쪽 클릭을 누르고 있으면: 커서 쪽으로 걸으며 주변의 아직 내 것이 아닌 땅에 작업물을 깜
+  // 왼쪽 클릭을 누르고 있으면: 커서 쪽으로 걸으며 주변의 아직 내 것이 아닌 땅에 뜨개 게이지를 써서 깜
   Sim.layCandidates = function (S, p) {
     const x = Math.floor(p.x / T), y = Math.floor(p.y / T), key = keyOf(S, p), C = S.cols;
     const fx0 = Math.cos(p.ang), fy0 = Math.sin(p.ang);
@@ -264,28 +256,27 @@
     return out;
   };
   function layOne(S, p) {
-    const idx = pickItem(p);
-    if (idx < 0) return false;
-    const it = p.inv[idx];
-    if (it.budget == null) it.budget = Sim.budgetOf(it);
+    if (p.gauge < 1) return false;
     const cand = Sim.layCandidates(S, p);
     if (!cand.length) return false;
     const k = cand[0], key = keyOf(S, p);
-    const cost = S.owner[k] >= 0 && it.type !== 3 ? 2 : 1; // 남의 땅은 2칸 몫 (가방은 1)
+    const cost = S.owner[k] >= 0 ? 2 : 1; // 남의 땅은 2칸 몫
+    if (p.gauge < cost) return false;
     setTile(S, k, key);
-    it.budget -= cost;
+    p.gauge -= cost;
     fx(S, { k: 'lay', pid: p.id });
-    if (it.budget <= 0) {
-      p.inv.splice(idx, 1);
-      fx(S, { k: 'place', pid: p.id, type: it.type });
-      recount(S);
-    }
+    if (p.gauge < 1) { fx(S, { k: 'place', pid: p.id }); recount(S); }
     return true;
   }
 
   // ---------- 피해 ----------
   function damage(S, v, dmg, by) {
-    if (S.phase !== 'fight' || !v.alive || v.invT > 0) return;
+    if (S.phase !== 'fight' || !v.alive || v.invT > 0) return false;
+    if (v.shield) { // 목도리 보호막이 피해 1회를 막고 풀림
+      v.shield = false;
+      fx(S, { k: 'shieldBreak', pid: v.id, x: v.x, y: v.y });
+      return false;
+    }
     v.hp -= dmg;
     if (dmg >= 1) {
       v.combo = 0;
@@ -293,12 +284,14 @@
       fx(S, { k: 'dmg', pid: v.id, x: v.x, y: v.y, n: Math.round(dmg) });
     }
     if (v.hp <= 0) ko(S, v, by);
+    return true;
   }
   function ko(S, v, by) {
-    v.hp = 0; v.alive = false; v.knit = null; v.deathT = S.t;
+    v.hp = 0; v.alive = false; v.knit = null; v.deathT = S.t; v.shield = false;
     addPick(S, { kind: 'yarn', amt: v.yarn + R.koBonusYarn, big: true }, v.x, v.y);
-    v.inv.forEach((it, i) => addPick(S, { kind: 'item', item: it }, v.x + (i - 1) * 18, v.y + 16));
-    v.yarn = 0; v.inv = [];
+    if (v.churu) addPick(S, { kind: 'churu' }, v.x + 16, v.y + 12);
+    if (S.cat && S.cat.owner === v.id) S.cat.owner = -1; // 주인이 쓰러지면 다시 길고양이
+    v.yarn = 0; v.gauge = 0; v.churu = false;
     const killer = S.players[by];
     if (killer && killer.id !== v.id) killer.kills++;
     v.finalTiles = S.tileCount[keyOf(S, v)] || 0;
@@ -308,18 +301,7 @@
     fx(S, { k: 'ko', pid: v.id, by, x: v.x, y: v.y });
   }
   function hit(S, pr, v) {
-    const owner = S.players[pr.owner];
-    damage(S, v, pr.dmg, pr.owner);
-    const l = Math.hypot(pr.vx, pr.vy) || 1;
-    if (pr.type === 0 && v.knit && v.knit.started) v.knit.idx = Math.max(0, v.knit.idx - 1);
-    if (pr.type === 1) v.slowT = 2;
-    if (pr.type === 3) { v.kbx = pr.vx / l * 460; v.kby = pr.vy / l * 460; v.stunT = 0.5; }
-    if (pr.type === 2) {
-      for (const o of S.players) {
-        if (o === v || !o.alive || (owner && !enemy(S, owner, o))) continue;
-        if (Math.hypot(o.x - pr.x, o.y - pr.y) < 1.6 * T) damage(S, o, pr.dmg * 0.6, pr.owner);
-      }
-    }
+    if (damage(S, v, pr.dmg, pr.owner) && v.knit && v.knit.started) v.knit.idx = Math.max(0, v.knit.idx - 1);
     fx(S, { k: 'hit', x: pr.x, y: pr.y, type: pr.type });
   }
 
@@ -330,10 +312,21 @@
     if (S.phase === 'prep') {
       S.prepLeft -= dt;
       if (S.prepLeft <= 0) { S.phase = 'fight'; fx(S, { k: 'fight' }); }
-    } else if (S.mode !== 'br') {
-      S.timeLeft -= dt;
-      if (S.timeLeft <= 0) { Sim.end(S, '제한 시간 종료'); return; }
+    } else {
+      S.fightT += dt;
+      if (S.mode !== 'br') {
+        S.timeLeft -= dt;
+        if (S.timeLeft <= 0) { Sim.end(S, '제한 시간 종료'); return; }
+      }
+      // 츄르: 30초마다 최대 4번 (실뭉치와 같은 방식으로 놓임)
+      if (S.churuN < CAT.churuMax && S.fightT >= (S.churuN + 1) * CAT.churuEvery) {
+        S.churuN++;
+        spawnPick(S, { kind: 'churu' });
+        fx(S, { k: 'churuSpawn' });
+      }
+      if (!S.catDone && S.fightT >= CAT.appearAt) { S.catDone = true; spawnCat(S); }
     }
+    if (S.cat) stepCat(S, dt);
     for (const p of S.players) {
       if (p.ai && p.alive) aiStep(S, p, dt);
       stepPlayer(S, p, dt);
@@ -364,12 +357,12 @@
   };
 
   function stepPlayer(S, p, dt) {
-    for (let i = 0; i < 4; i++) if (p.cds[i] > 0) p.cds[i] -= dt;
-    p.dodgeCd -= dt; p.dodgeT -= dt; p.invT -= dt; p.slowT -= dt; p.stunT -= dt; p.shakeT -= dt;
+    if (p.throwCd > 0) p.throwCd -= dt;
+    p.invT -= dt; p.slowT -= dt; p.stunT -= dt; p.shakeT -= dt;
     if (!p.alive) return;
     if (!p.connected) { p.dcT -= dt; if (p.dcT <= 0) { ko(S, p, -1); return; } }
 
-    if (!p.knit && p.inv.length < R.invMax && p.yarn >= 1) prepareKnit(S, p);
+    if (!p.knit && p.gauge < KN.gaugeMax && p.yarn >= 1) prepareKnit(S, p);
     if (p.knit && p.knit.started) { p.knit.t += dt; if (p.knit.t >= p.knit.limit) finishKnit(S, p, false); }
 
     const inp = p.input || {};
@@ -382,7 +375,6 @@
     const own = S.owner[tileOf(S, p)] === keyOf(S, p);
     const sp = R.speed * (p.knit && p.knit.started ? R.knitSlow : 1) * (own ? R.ownLandBoost : 1) * (p.slowT > 0 ? 0.7 : 1);
     let vx = mx * sp, vy = my * sp;
-    if (p.dodgeT > 0) { vx = p.dvx * R.speed * R.dodgeMul; vy = p.dvy * R.speed * R.dodgeMul; }
     vx += p.kbx; vy += p.kby;
     const decay = Math.exp(-9 * dt); p.kbx *= decay; p.kby *= decay;
     const r = R.radius;
@@ -390,7 +382,7 @@
     if (!blocked(S, p.x, p.y + vy * dt, r)) p.y += vy * dt;
 
     // 깔기
-    p.laying = !!inp.lay && p.inv.length > 0;
+    p.laying = !!inp.lay && p.gauge >= 1;
     if (p.laying) {
       p.layT += dt;
       while (p.layT >= R.layEvery) { p.layT -= R.layEvery; if (!layOne(S, p)) { p.layT = 0; break; } }
@@ -414,14 +406,7 @@
         for (const v of S.players) {
           if (!v.alive || v.id === pr.owner) continue;
           if (Math.hypot(v.x - pr.x, v.y - 10 - pr.y) > R.radius + 10) continue;
-          if (owner && !enemy(S, owner, v)) {
-            if (pr.type === 2) {
-              v.hp = Math.min(R.hp, v.hp + R.teamHeal);
-              fx(S, { k: 'heal', pid: v.id, x: v.x, y: v.y, n: R.teamHeal });
-              gone = true; break;
-            }
-            continue;
-          }
+          if (owner && !enemy(S, owner, v)) continue;
           if (v.invT > 0) continue;
           hit(S, pr, v); gone = true; break;
         }
@@ -449,13 +434,63 @@
           p.yarn += take; pk.amt -= take;
           fx(S, { k: 'pick', pid: p.id, n: take, x: pk.x, y: pk.y });
           if (pk.amt <= 0) S.picks.splice(i, 1);
-        } else if (pk.kind === 'item' && p.inv.length < R.invMax) {
-          p.inv.push(pk.item); S.picks.splice(i, 1);
-          fx(S, { k: 'pickItem', pid: p.id, x: pk.x, y: pk.y });
+        } else if (pk.kind === 'churu' && !p.churu) {
+          p.churu = true; S.picks.splice(i, 1);
+          fx(S, { k: 'pickChuru', pid: p.id, x: pk.x, y: pk.y });
         }
       }
     }
   }
+
+  // ---------- 고양이 ----------
+  function spawnCat(S) {
+    const C = S.cols, spots = [];
+    for (let y = 0; y < S.rows; y++) for (let x = 0; x < C; x++) {
+      if (S.tiles[y * C + x] !== BS.T_FURN || !BS.isBasket(x, y)) continue;
+      for (const d of BS.DIRS) {
+        const nx = x + d[0], ny = y + d[1];
+        if (inb(S, nx, ny) && S.tiles[ny * C + nx] === BS.T_FLOOR && !Sim.isVoid(S, nx, ny)) { spots.push([nx, ny, x, y]); break; }
+      }
+    }
+    let s = spots.length ? spots[ri(0, spots.length - 1)] : null;
+    if (!s) { // 실바구니가 없으면 아무 빈 바닥
+      for (let n = 0; n < 50 && !s; n++) { const tx = ri(0, C - 1), ty = ri(0, S.rows - 1); if (S.tiles[ty * C + tx] === BS.T_FLOOR) s = [tx, ty, tx, ty]; }
+    }
+    if (!s) return;
+    S.cat = { x: (s[0] + 0.5) * T, y: (s[1] + 0.5) * T, owner: -1, flip: false, moving: false, path: [], wait: 0.6 };
+    fx(S, { k: 'catAppear', x: S.cat.x, y: S.cat.y, bx: s[2], by: s[3] });
+  }
+  function stepCat(S, dt) {
+    const c = S.cat;
+    if (!c.path.length) {
+      c.moving = false;
+      c.wait -= dt;
+      if (c.wait > 0) return;
+      // 무작위로 멀리 있는 칸을 골라 걸어감
+      const cx = Math.floor(c.x / T), cy = Math.floor(c.y / T), gx = cx + ri(-10, 10), gy = cy + ri(-10, 10);
+      c.path = bfs(S, cx, cy, (x, y) => Math.abs(x - gx) + Math.abs(y - gy) <= 1 && !Sim.isVoid(S, x, y)) || [];
+      c.wait = rand() < 0.3 ? 0.4 + rand() * 1.2 : 0;
+      if (!c.path.length) { c.wait = 0.3; return; }
+    }
+    const [tx, ty] = c.path[0];
+    const dx = (tx + 0.5) * T - c.x, dy = (ty + 0.5) * T - c.y, d = Math.hypot(dx, dy), st = CAT.speed * dt;
+    if (d <= st) { c.x = (tx + 0.5) * T; c.y = (ty + 0.5) * T; c.path.shift(); }
+    else { c.x += dx / d * st; c.y += dy / d * st; }
+    c.moving = true;
+    if (Math.abs(dx) > 1) c.flip = dx < 0;
+    // 지나간 칸은 기본 상태로 (흔들의자 주변 · 내 고양이면 주인 땅은 예외)
+    const k = tileOf(S, c), o = S.owner[k];
+    if (o < 0 || S.safe[k]) return;
+    const owner = S.players[c.owner];
+    if (owner && o === keyOf(S, owner)) return;
+    setTile(S, k, -1);
+  }
+  Sim.catNear = function (S, p) {
+    const c = S.cat;
+    if (!c) return false;
+    return Math.abs(Math.floor(c.x / T) - Math.floor(p.x / T)) <= CAT.tameRange && Math.abs(Math.floor(c.y / T) - Math.floor(p.y / T)) <= CAT.tameRange;
+  };
+  Sim.canTame = (S, p) => !!(p && p.alive && p.churu && S.cat && S.cat.owner < 0 && S.phase !== 'end' && Sim.catNear(S, p));
 
   Sim.end = function (S, reason) {
     if (S.phase === 'end') return;
@@ -486,7 +521,8 @@
 
   Sim.snapshot = function (S) {
     return {
-      t: S.t, phase: S.phase, prepLeft: S.prepLeft, timeLeft: S.timeLeft, zone: S.zone, zoneT: S.zoneT,
+      t: S.t, phase: S.phase, prepLeft: S.prepLeft, timeLeft: S.timeLeft, zone: S.zone, zoneT: S.zoneT, fightT: S.fightT,
+      cat: S.cat ? { x: S.cat.x, y: S.cat.y, owner: S.cat.owner, flip: S.cat.flip, moving: S.cat.moving } : null,
       players: S.players.map(p => { const o = Object.assign({}, p); delete o.ai; delete o.input; return o; }),
       proj: S.proj, picks: S.picks, feed: S.feed, tileCount: S.tileCount, results: S.results,
     };
@@ -535,10 +571,10 @@
       if (path) return path;
     }
     if (p.yarn < 8) {
-      const set = new Set(S.picks.filter(pk => pk.kind === 'yarn' || p.inv.length < R.invMax).map(pk => Math.floor(pk.y / T) * S.cols + Math.floor(pk.x / T)));
+      const set = new Set(S.picks.filter(pk => pk.kind === 'yarn').map(pk => Math.floor(pk.y / T) * S.cols + Math.floor(pk.x / T)));
       if (set.size) { const path = bfs(S, ptx, pty, (x, y, k) => set.has(k)); if (path) return path; }
     }
-    if (foe && S.phase === 'fight' && p.inv.length && rand() < L.aggro) {
+    if (foe && S.phase === 'fight' && p.gauge >= KN.throwCost && rand() < L.aggro) {
       const fx0 = Math.floor(foe.x / T), fy0 = Math.floor(foe.y / T);
       return bfs(S, ptx, pty, (x, y) => Math.abs(x - fx0) + Math.abs(y - fy0) <= 3);
     }
@@ -548,8 +584,10 @@
 
   function aiStep(S, p, dt) {
     const a = p.ai, L = BS.AI_LEVELS[a.lv];
-    // 뜨개: 템창에 자리가 있고 실이 넉넉하면 방향키를 누름
-    a.wantKnit = p.inv.length < R.invMax && p.yarn >= 3;
+    // 1순위: 간택할 수 있으면 다른 행동보다 먼저, 즉시 간택
+    if (Sim.canTame(S, p)) Sim.action(S, p.id, 'tame');
+    // 뜨개: 게이지에 여유가 있고 실이 넉넉하면 코뜨기 키를 누름
+    a.wantKnit = p.gauge < KN.gaugeMax && p.yarn >= 3;
     if (p.knit && (p.knit.started || a.wantKnit)) {
       a.keyT -= dt;
       if (a.keyT <= 0) {
@@ -558,9 +596,8 @@
         Sim.action(S, p.id, 'arrow', rand() < L.miss ? (c + 1 + ri(0, 2)) % 4 : c);
       }
     }
-    // 피하기
-    let dodged = false;
-    if (L.dodge > 0 && p.dodgeCd <= 0) {
+    // 날아오는 작업물을 보면 목도리 보호막
+    if (L.shield > 0 && !p.shield && p.gauge >= KN.shieldCost) {
       for (const pr of S.proj) {
         if (pr.owner === p.id || a.seen[pr.id]) continue;
         const owner = S.players[pr.owner];
@@ -571,11 +608,7 @@
         if ((pr.vx * rx + pr.vy * ry) / sp < 0) continue;
         if (Math.abs(pr.vx * ry - pr.vy * rx) / sp > 24) continue;
         a.seen[pr.id] = 1;
-        if (rand() < L.dodge) {
-          const s = rand() < 0.5 ? 1 : -1;
-          p.input = { ax: -pr.vy / sp * s, ay: pr.vx / sp * s, lay: 0 };
-          Sim.action(S, p.id, 'dodge'); dodged = true;
-        }
+        if (rand() < L.shield) Sim.action(S, p.id, 'shield');
         break;
       }
     }
@@ -590,31 +623,16 @@
     if (a.think <= 0) {
       a.think = 0.25 + rand() * 0.25;
       let acted = false;
-      const blanket = S.mode === 'team' && S.phase === 'fight' && p.inv.find(it => it.type === 2);
-      if (blanket && p.cds[2] <= 0) {
-        const mate = S.players.find(o => o.alive && o.id !== p.id && !enemy(S, p, o) && o.hp < R.hp - 80 && Math.hypot(o.x - p.x, o.y - p.y) < 7 * T && los(S, p, o));
-        if (mate) { p.sel = 2; p.target = mate.id; throwItem(S, p, null); acted = true; }
+      if (!acted && S.phase === 'fight' && p.gauge >= KN.throwCost && p.throwCd <= 0 && foe && fd < 9 * T && rand() < L.aggro && los(S, p, foe)) {
+        p.target = foe.id; throwItem(S, p, null); acted = true;
       }
-      if (!acted && S.phase === 'fight' && p.inv.length && foe && fd < 9 * T && rand() < L.aggro && los(S, p, foe)) {
-        const best = p.inv.slice().sort((x, y) => y.dmg - x.dmg)[0];
-        if (p.cds[best.type] <= 0) { p.sel = best.type; p.target = foe.id; throwItem(S, p, null); acted = true; }
-      }
-      if (!acted && p.inv.length && a.layT <= 0 && (fd > 6 * T || S.phase === 'prep') && rand() < (S.mode === 'br' ? 0.2 : 0.5)) {
+      // 던질 몫(게이지 throwCost)은 남겨두고 나머지로 땅을 깜
+      if (!acted && p.gauge > KN.throwCost && a.layT <= 0 && (fd > 6 * T || S.phase === 'prep') && rand() < (S.mode === 'br' ? 0.2 : 0.5)) {
         a.layT = 1.5 + rand() * 2; a.repath = 0;
       }
-      // 고를 작업물
-      if (!p.knit || !p.knit.started) {
-        const cap = a.lv === 'easy' ? 1 : 3;
-        const opts = [0, 1, 2, 3].filter(t => t <= cap && Sim.unlocked(p, t) && IT[t].min <= p.yarn);
-        if (opts.length) {
-          const t = rand() < 0.6 ? opts[opts.length - 1] : opts[ri(0, opts.length - 1)];
-          if (t !== p.sel) Sim.action(S, p.id, 'sel', t);
-        }
-      }
     }
-    if (dodged || p.dodgeT > 0) return;
 
-    const laying = a.layT > 0 && p.inv.length > 0;
+    const laying = a.layT > 0 && p.gauge >= 1;
     if (Math.hypot(p.x - a.lx, p.y - a.ly) < 1.5) a.stuckT += dt; else a.stuckT = 0;
     a.lx = p.x; a.ly = p.y;
     if (!a.path || !a.path.length || a.repath <= 0 || a.stuckT > 0.8) {

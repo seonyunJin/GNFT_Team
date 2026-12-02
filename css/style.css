@@ -80,5 +80,5 @@ td { padding: 7px 6px; border-top: 1px solid #f0dcc0; }
 tr.me td { background: rgba(255,138,61,0.14); }
 .teams { display: flex; gap: 8px; flex-wrap: wrap; }
 .teams div { flex: 1; padding: 8px 10px; border-radius: 10px; border: 2px solid #6b3f1f; color: #3b2a20; }
-.corner { position: fixed; top: 74px; left: 12px; z-index: 4; display: none; font-size: 13px; padding: 4px 10px;
+.corner { position: fixed; top: 12px; left: 12px; z-index: 4; display: none; font-size: 26px; padding: 8px 20px;
   background: #fff7ea; box-shadow: 0 3px 0 #6b3f1f; }
