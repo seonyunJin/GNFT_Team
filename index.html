@@ -13,28 +13,29 @@
 
   <!-- 타이틀 -->
   <section id="menu" class="screen show title">
+    <canvas id="titleBg" aria-hidden="true"></canvas>
     <div class="sparkles" aria-hidden="true">
       <i style="left:8%;top:12%">✦</i><i style="left:20%;top:30%" class="s">✧</i><i style="left:78%;top:10%">✦</i>
       <i style="left:90%;top:34%" class="s">✧</i><i style="left:14%;top:70%" class="s">✦</i><i style="left:86%;top:72%">✧</i>
       <i style="left:50%;top:4%" class="s">✦</i><i style="left:64%;top:22%" class="s">✧</i><i style="left:34%;top:8%">✧</i>
+      <i style="left:4%;top:38%" class="s">✦</i><i style="left:27%;top:18%">✦</i><i style="left:70%;top:6%" class="s">✧</i>
+      <i style="left:95%;top:20%">✦</i><i style="left:40%;top:30%" class="s">✧</i><i style="left:58%;top:40%">✧</i>
     </div>
     <div class="title-wrap">
-      <h1 class="logo"><span class="l1">바늘 가는 데</span><span class="l2">실 간다</span></h1>
-      <div class="ribbon">흔들의자에서 태어나 내 실로 땅을 뜨고, 뜨개 작품을 던져라!</div>
-      <div class="features">AI 대전 · 최대 8명 멀티 · 영토전 · 배틀로얄</div>
+      <h1 class="logo"><img class="logo-img" src="art/logo_pixel.png" width="2376" height="1016" alt="바늘 가는 데 실 간다"></h1>
 
       <div class="menu-card">
         <div class="skin">
-          <canvas id="skinCv" width="360" height="300"></canvas>
           <div class="skin-name" id="skinName">딸기 할머니</div>
+          <canvas id="skinCv" width="360" height="300"></canvas>
+          <div class="field yarn-field">털실
+            <div id="colors" class="swatches"></div>
+          </div>
         </div>
         <div class="menu-form">
           <label class="field">닉네임
             <input id="nick" maxlength="8" placeholder="뜨개조아" autocomplete="off">
           </label>
-          <div class="field">실 색 고르기 (스킨)
-            <div id="colors" class="swatches"></div>
-          </div>
           <button id="btnSingle" class="big">혼자 하기 (AI 대전)</button>
           <div class="row">
             <button id="btnHost">방 만들기</button>
@@ -120,6 +121,7 @@
   <script src="js/map.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/sprites.js"></script>
+  <script src="js/title.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/render.js"></script>
   <script src="js/net.js"></script>

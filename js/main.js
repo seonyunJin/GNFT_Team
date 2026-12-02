@@ -28,27 +28,38 @@
   $('nick').value = G.name;
   const sw = $('colors');
   function setSkinName() { const c = BS.COLORS.find(x => x.hex === G.color); $('skinName').textContent = `${c ? c.name : ''} 할머니`; }
-  BS.COLORS.forEach(c => {
+  // 털실 고르기: 털실 뭉치 도트 버튼 8색 (assets/yarn/yarn_<색 id>.png)
+  // 버튼 순서: 빨강 → 주황 → 노랑 → 연두 → 민트 → 파랑 → 보라 → 핑크 (색 목록 자체는 그대로)
+  const YARN_ORDER = ['red', 'orange', 'lemon', 'lime', 'mint', 'sky', 'violet', 'pink'];
+  BS.COLORS.slice().sort((a, b) => YARN_ORDER.indexOf(a.id) - YARN_ORDER.indexOf(b.id)).forEach(c => {
     const b = document.createElement('button');
-    b.className = 'swatch' + (c.hex === G.color ? ' on' : ''); b.style.background = c.hex; b.title = c.name + ' 실';
-    b.onclick = () => { G.color = c.hex; sw.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === b)); setSkinName(); savePrefs(); BS.Sfx.unlock(); BS.Sfx.pick(); };
+    b.className = 'yarn' + (c.hex === G.color ? ' on' : '');
+    b.title = c.name + ' 털실'; b.setAttribute('aria-label', c.name + ' 털실');
+    const im = document.createElement('img');
+    im.src = `assets/yarn/yarn_${c.id}.png`; im.alt = ''; im.draggable = false;
+    b.appendChild(im);
+    b.onclick = () => { G.color = c.hex; sw.querySelectorAll('.yarn').forEach(x => x.classList.toggle('on', x === b)); setSkinName(); savePrefs(); BS.Sfx.unlock(); BS.Sfx.pick(); };
     sw.appendChild(b);
   });
   setSkinName();
+  // 타이틀 배경: 하늘 + 들판 (창 크기가 바뀌면 다시 그림)
+  const bgCv = $('titleBg');
+  const paintBg = () => { if ($('menu').classList.contains('show')) BS.Title.drawBg(bgCv); };
+  window.addEventListener('resize', paintBg);
+  paintBg();
   for (const sel of [$('sMode'), $('lMode')]) for (const k in BS.MODES) { const o = document.createElement('option'); o.value = k; o.textContent = BS.MODES[k]; sel.appendChild(o); }
   document.querySelectorAll('.back[data-to]').forEach(b => b.onclick = () => show(b.dataset.to));
   const qs = new URLSearchParams(location.search).get('room');
   if (qs && /^\d{4}$/.test(qs)) { $('joinCode').value = qs; menuMsg('초대받은 방이에요. 실 색을 고르고 입장을 누르세요.'); }
 
-  // 타이틀 스킨 미리보기 (흔들의자 할머니)
-  const skinCv = $('skinCv'), skinCtx = skinCv.getContext('2d');
+  // 타이틀의 들판 위 흔들의자 할머니 (액자 없음, 러그 대신 풀밭 그림자)
+  const skinCv = $('skinCv');
+  let lastSkin = '';
   function drawSkin(ts) {
-    const f = Math.floor(ts / 420) % 2;
-    const img = BS.Sprites.titleScene(G.color, f);
-    skinCtx.imageSmoothingEnabled = false;
-    skinCtx.clearRect(0, 0, skinCv.width, skinCv.height);
-    const s = Math.floor(Math.min(skinCv.width / img.width, skinCv.height / img.height));
-    skinCtx.drawImage(img, (skinCv.width - img.width * s) / 2, (skinCv.height - img.height * s) / 2, img.width * s, img.height * s);
+    const f = Math.floor(ts / 420) % 2, key = G.color + f;
+    if (key === lastSkin) return;
+    lastSkin = key;
+    BS.Title.drawGrandma(skinCv, G.color, f);
   }
 
   function aiPlayers(n, lv, used) {
@@ -211,6 +222,7 @@
     Net.close(); G.S = null; G.role = 'none'; G.me = -1;
     $('btnEnd').style.display = 'none';
     show('menu');
+    paintBg();
   }
   $('btnLeave').onclick = leave;
   $('btnToMenu').onclick = leave;

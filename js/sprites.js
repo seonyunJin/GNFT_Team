@@ -36,13 +36,13 @@
   }
 
   // ---------- 흔들의자 할머니 (타이틀 화면) 72x60 ----------
-  Sp.titleScene = function (color, f) {
-    const key = 'title' + color + f;
+  Sp.titleScene = function (color, f, noRug) {
+    const key = 'title' + color + f + (noRug ? 'n' : '');
     if (cache[key]) return cache[key];
     const [c, g] = mk(72, 60);
     const O = color, OD = tone(color, 0.7), OL = tone(color, 1.3);
-    // 러그
-    for (let y = -5; y <= 5; y++) for (let x = -30; x <= 30; x++) if ((x * x) / 900 + (y * y) / 25 <= 1) P(g, (Math.abs(y) === 4 || Math.abs(x) > 26) ? PAL.rugD : PAL.rug, 30 + x, 52 + y);
+    // 러그 (타이틀 들판 위에 둘 때는 생략하고 풀밭 그림자를 씀)
+    if (!noRug) for (let y = -5; y <= 5; y++) for (let x = -30; x <= 30; x++) if ((x * x) / 900 + (y * y) / 25 <= 1) P(g, (Math.abs(y) === 4 || Math.abs(x) > 26) ? PAL.rugD : PAL.rug, 30 + x, 52 + y);
     const yo = f; // 흔들흔들
     // 의자 등받이 (할머니 뒤)
     P(g, PAL.chairD, 12, 5 + yo, 28, 3);

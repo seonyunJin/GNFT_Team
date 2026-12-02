@@ -289,7 +289,10 @@
   // ---------- 메인 ----------
   Rd.draw = function (S, v, dt) {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.fillStyle = '#f2d3a2'; ctx.fillRect(0, 0, W, H);
+    // 게임 배경: 하늘색 그라데이션 (타이틀과 같은 하늘)
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#5aa9e6'); sky.addColorStop(0.55, '#9fd1f2'); sky.addColorStop(1, '#e4f4fc');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
     if (!S) return;
     const key = S.seed + ':' + S.cols;
     if (staticKey !== key) { buildStatic(S); staticKey = key; }
