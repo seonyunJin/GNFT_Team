@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>바늘 가는 데 실 간다</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="cv"></canvas>
+
+  <!-- 타이틀 -->
+  <section id="menu" class="screen show title">
+    <div class="sparkles" aria-hidden="true">
+      <i style="left:8%;top:12%">✦</i><i style="left:20%;top:30%" class="s">✧</i><i style="left:78%;top:10%">✦</i>
+      <i style="left:90%;top:34%" class="s">✧</i><i style="left:14%;top:70%" class="s">✦</i><i style="left:86%;top:72%">✧</i>
+      <i style="left:50%;top:4%" class="s">✦</i><i style="left:64%;top:22%" class="s">✧</i><i style="left:34%;top:8%">✧</i>
+    </div>
+    <div class="title-wrap">
+      <h1 class="logo"><span class="l1">바늘 가는 데</span><span class="l2">실 간다</span></h1>
+      <div class="ribbon">흔들의자에서 태어나 내 실로 땅을 뜨고, 뜨개 작품을 던져라!</div>
+      <div class="features">AI 대전 · 최대 8명 멀티 · 영토전 · 배틀로얄</div>
+
+      <div class="menu-card">
+        <div class="skin">
+          <canvas id="skinCv" width="360" height="300"></canvas>
+          <div class="skin-name" id="skinName">딸기 할머니</div>
+        </div>
+        <div class="menu-form">
+          <label class="field">닉네임
+            <input id="nick" maxlength="8" placeholder="뜨개조아" autocomplete="off">
+          </label>
+          <div class="field">실 색 고르기 (스킨)
+            <div id="colors" class="swatches"></div>
+          </div>
+          <button id="btnSingle" class="big">혼자 하기 (AI 대전)</button>
+          <div class="row">
+            <button id="btnHost">방 만들기</button>
+            <input id="joinCode" maxlength="4" inputmode="numeric" placeholder="방 코드 4자리">
+            <button id="btnJoin">입장</button>
+          </div>
+          <p id="menuMsg" class="msg"></p>
+        </div>
+      </div>
+      <details class="help">
+        <summary>조작법</summary>
+        <ul>
+          <li><b>마우스 커서 방향</b>으로 이동 (WASD도 됨) · <b>Shift</b> 구르기(잠깐 무적)</li>
+          <li><b>↑ ↓ ← →</b> 아래 코뜨기 창의 순서대로 뜨기 — 첫 코는 항상 ↑, 다 뜨면 템창(최대 3개)으로</li>
+          <li><b>1 2 3 4</b> 뜰 작업물 바꾸기 (인형 · 목도리 · 담요 · 가방, 경험치로 열림)</li>
+          <li><b>왼쪽 클릭 누른 채</b> 걸으면 커서 쪽으로 가며 주변의 내 땅이 아닌 곳에 작업물을 깔아요</li>
+          <li><b>오른쪽 클릭</b> 커서 근처 상대에게 던지기 · <b>M</b> 소리 끄기</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- 혼자 하기 설정 -->
+  <section id="single" class="screen">
+    <div class="card">
+      <h2>혼자 하기</h2>
+      <label class="field">모드
+        <select id="sMode"></select>
+      </label>
+      <label class="field">AI 상대 수
+        <select id="sAi"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+      </label>
+      <label class="field">AI 난이도
+        <select id="sLv"><option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option></select>
+      </label>
+      <button id="btnSingleStart" class="big">시작</button>
+      <button class="back" data-to="menu">뒤로</button>
+    </div>
+  </section>
+
+  <!-- 대기실 -->
+  <section id="lobby" class="screen">
+    <div class="card wide">
+      <h2>대기실</h2>
+      <div class="code">방 코드 <b id="roomCode">----</b></div>
+      <div class="row">
+        <input id="inviteLink" readonly>
+        <button id="btnCopy">초대 링크 복사</button>
+      </div>
+      <ul id="lobbyList" class="plist"></ul>
+      <div id="hostCtl">
+        <label class="field">모드 <select id="lMode"></select></label>
+        <div class="row">
+          <label class="field">빈자리 AI <select id="lAi"><option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+          <label class="field">AI 난이도 <select id="lLv"><option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option></select></label>
+        </div>
+        <button id="btnStart" class="big">게임 시작</button>
+      </div>
+      <p id="lobbyWait" class="msg">방장이 게임을 시작하길 기다리는 중…</p>
+      <button id="btnLeave" class="back">나가기</button>
+    </div>
+  </section>
+
+  <!-- 결과 -->
+  <section id="result" class="screen">
+    <div class="card wide">
+      <h2 id="resTitle">결과</h2>
+      <p id="resReason" class="sub"></p>
+      <div id="resTeams"></div>
+      <table id="resTable"></table>
+      <div class="row">
+        <button id="btnAgain" class="big">한 판 더</button>
+        <button id="btnToLobby">대기실로</button>
+        <button id="btnToMenu">메인으로</button>
+      </div>
+      <p id="resWait" class="msg"></p>
+    </div>
+  </section>
+
+  <button id="btnEnd" class="corner">게임 종료</button>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
