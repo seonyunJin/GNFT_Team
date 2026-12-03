@@ -1,0 +1,15 @@
+# Render(https://render.com) 배포 설정 — 정적 사이트(Static Site)
+# 빌드 과정 없이 저장소의 파일(index.html, js/, css/)을 그대로 웹에 올린다.
+# 멀티플레이는 방장의 브라우저가 서버 역할(PeerJS/WebRTC)이라 별도 게임 서버가 필요 없다.
+services:
+  - type: web
+    name: baneul-sil
+    runtime: static
+    buildCommand: echo "no build step"
+    staticPublishPath: .
+    pullRequestPreviewsEnabled: false
+    headers:
+      # 업데이트하면 플레이어가 바로 새 버전을 받도록 캐시하지 않음
+      - path: /*
+        name: Cache-Control
+        value: no-cache

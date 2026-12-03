@@ -143,8 +143,8 @@
 
   // ---------- 뜨개 (항상 다음 코가 준비돼 있고, 첫 키를 누르면 시간이 흐름) → 뜨개 게이지 ----------
   function prepareKnit(S, p) {
-    const n = ri(KN.min, KN.max), seq = [0];
-    for (let i = 1; i < n; i++) seq.push(ri(0, 3));
+    const n = ri(KN.min, KN.max), seq = [];
+    for (let i = 0; i < n; i++) seq.push(ri(0, 3)); // 첫 코도 W A S D 중 무작위
     p.knit = { seq, idx: 0, miss: 0, t: 0, limit: 1 + 0.6 * n, started: false };
   }
   function finishKnit(S, p, complete) {
